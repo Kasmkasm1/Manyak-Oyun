@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>manyak oyun2000</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            -webkit-touch-callout: none;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #87CEEB;
+            touch-action: none;
+            font-family: sans-serif;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Mobil Kontroller */
+        #controls {
+            position: absolute;
+            bottom: 25px;
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            padding: 0 25px;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        .d-pad, .action-pad {
+            display: flex;
+            gap: 15px;
+            pointer-events: auto;
+        }
+
+        .btn {
+            background-color: rgba(255, 255, 255, 0.75);
+            border: 3px solid #333;
+            border-radius: 16px;
+            width: 65px;
+            height: 65px;
+            font-size: 26px;
+            font-weight: bold;
+            color: #333;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 5px 10px rgba(0,0,0,0.3);
+            touch-action: manipulation;
+        }
+
+        .btn:active {
+            background-color: rgba(200, 200, 200, 0.95);
+            transform: scale(0.95);
+        }
+
+        #jumpBtn { 
+            width: 90px; 
+            font-size: 18px; 
+            background-color: rgba(76, 175, 80, 0.85); 
+            color: white; 
+            border-color: #1e5e22;
+        }
+
+        #jumpBtn:active {
+            background-color: rgba(56, 142, 60, 0.95);
+        }
+
+        /* Bitiş Ekranı */
+        #winScreen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: #4CAF50;
+            padding: 30px;
+            border-radius: 15px;
+            text-align: center;
+            display: none;
+            z-index: 20;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+        #winScreen h1 { margin: 0 0 10px 0; font-size: 32px; }
+        #winScreen button { 
+            padding: 12px 24px; 
+            font-size: 18px; 
+            cursor: pointer; 
+            border-radius: 8px; 
+            border: none; 
+            background: #4CAF50; 
+            color: white; 
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Mobil Kontroller -->
+    <div id="controls">
+        <div class="d-pad">
+            <div class="btn" id="leftBtn">◀</div>
+            <div class="btn" id="rightBtn">▶</div>
+        </div>
+        <div class="action-pad">
+            <div class="btn" id="jumpBtn">ZIPLA</div>
+        </div>
+    </div>
+
+    <!-- Bitiş Ekranı -->
+    <div id="winScreen">
+        <h1>yaptın heee</h1>
+        <p>valla helal olsun, eline sağlık</p>
+        <button onclick="location.reload()">Tekrar Oyna</button>
+    </div>
+
+    <script>
+        // =======================================================
+        // 1. GÖRSEL AYARLARI (Görsellerini Buraya Ekleyebilirsin)
+        // =======================================================
+        const IMAGE_URLS = {
+            background: "3.png", // Arka plan görseli
+            grass: "1.png",      // Çim blok görseli
+            stone: "1.png",      // Taş blok görseli
+            ice: "2.png",        // Buz blok görseli
+            checkpoint: "4.webp", // Checkpoint görseli
+            goal: "5.png"        // Bitiş Çizgisi görseli (Örn: "finish.png")
+        };
+
+        const images = {};
+        for (let key in IMAGE_URLS) {
+            images[key] = new Image();
+            if (IMAGE_URLS[key] !== "") {
+                images[key].src = IMAGE_URLS[key];
+            }
+        }
+
+        const FALLBACK_COLORS = {
+            grass: '#4CAF50',
+            stone: '#7f8c8d',
+            ice: '#00bcd4'
+        };
+
+        // =======================================================
+        // 2. OYUN KURULUMU VE DEĞİŞKENLER
+        // =======================================================
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+        canvas.width = width; 
+        canvas.height = height;
+
+        let gravity = 0.6;
+        let friction = 0.8;
+        let isGameWon = false;
+        let cameraX = 0;
+
+        let respawnPoint = { x: 100, y: height - 150 };
+
+        const player = {
+            x: 100, y: height - 150,
+            width: 30, height: 40,
+            vx: 0, vy: 0,
+            speed: 6,
+            jumpPower: -14,
+            isGrounded: false,
+            color: "#FF5722"
+        };
+
+        // Platformlar
+        const platforms = [
+            // Bölüm 1
+            { x: 0, y: height - 50, w: 300, h: 100, type: 'grass' },
+            { 
+                x: 400, y: height - 120, w: 120, h: 40, type: 'stone', 
+                fakeFall: true, offsetY: 0, triggered: false, 
+                message: "DİKKAT ET OLM" 
+            }, 
+            { x: 650, y: height - 200, w: 100, h: 40, type: 'ice' },
+            { x: 900, y: height - 150, w: 120, h: 40, type: 'grass' },
+            
+            // Checkpoint 1
+            { x: 1150, y: height - 220, w: 160, h: 40, type: 'stone' },
+            
+            // Bölüm 2
+            { x: 1420, y: height - 300, w: 90, h: 40, type: 'ice' },
+            { x: 1630, y: height - 240, w: 90, h: 40, type: 'stone' },
+            { 
+                x: 1840, y: height - 180, w: 100, h: 40, type: 'grass', 
+                fakeFall: true, offsetY: 0, triggered: false, 
+                message: "Bi kere kanar insan, bida yok emin ol" 
+            }, 
+            { x: 2090, y: height - 260, w: 120, h: 40, type: 'grass' },
+
+            // Checkpoint 2
+            { x: 2330, y: height - 320, w: 160, h: 40, type: 'stone' },
+
+            // Bölüm 3 (Dikenli Platform)
+            { x: 2600, y: height - 250, w: 100, h: 40, type: 'ice' },
+            { x: 2800, y: height - 200, w: 900, h: 40, type: 'stone' },
+
+            // Checkpoint 3
+            { x: 3800, y: height - 280, w: 160, h: 40, type: 'grass' },
+
+            // Bölüm 4
+            { x: 4080, y: height - 350, w: 80, h: 40, type: 'ice' },
+            { 
+                x: 4280, y: height - 420, w: 100, h: 40, type: 'stone',
+                fakeFall: true, offsetY: 0, triggered: false,
+                message: "Sağım solum belli olmaz"
+            },
+            { x: 4500, y: height - 480, w: 70, h: 40, type: 'ice' },
+            { x: 4700, y: height - 420, w: 70, h: 40, type: 'ice' },
+            { x: 4900, y: height - 360, w: 100, h: 40, type: 'stone' },
+
+            // Bitiş Platformu
+            { x: 5150, y: height - 320, w: 250, h: 40, type: 'grass' }
+        ];
+
+        // Dikenler
+        const spikes = [
+            { x: 2950, y: height - 225, w: 25, h: 25 },
+            { x: 3080, y: height - 225, w: 25, h: 25 },
+            { x: 3200, y: height - 225, w: 25, h: 25 },
+            { x: 3350, y: height - 225, w: 30, h: 25 },
+            { x: 3500, y: height - 225, w: 25, h: 25 }
+        ];
+
+        // Checkpointler
+        const checkpoints = [
+            { x: 1220, y: height - 270, w: 30, h: 50, reached: false },
+            { x: 2390, y: height - 370, w: 30, h: 50, reached: false },
+            { x: 3850, y: height - 330, w: 30, h: 50, reached: false }
+        ];
+
+        // Bitiş Çizgisi
+        const goal = { x: 5300, y: height - 390, w: 50, h: 70, color: 'gold' };
+
+        const keys = { left: false, right: false, up: false };
+
+        // =======================================================
+        // 3. MOBİL DOKUNMATİK & KLAVYE KONTROLLERİ
+        // =======================================================
+        function bindButton(id, key) {
+            const btn = document.getElementById(id);
+
+            const startAction = (e) => {
+                if (e.cancelable) e.preventDefault();
+                keys[key] = true;
+            };
+
+            const endAction = (e) => {
+                if (e.cancelable) e.preventDefault();
+                keys[key] = false;
+            };
+
+            btn.addEventListener('touchstart', startAction, { passive: false });
+            btn.addEventListener('touchend', endAction, { passive: false });
+            btn.addEventListener('touchcancel', endAction, { passive: false });
+            
+            btn.addEventListener('mousedown', startAction);
+            btn.addEventListener('mouseup', endAction);
+            btn.addEventListener('mouseleave', endAction);
+        }
+
+        bindButton('leftBtn', 'left'); 
+        bindButton('rightBtn', 'right'); 
+        bindButton('jumpBtn', 'up');
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+            if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') keys.up = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+            if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') keys.up = false;
+        });
+
+        function respawnPlayer() {
+            player.x = respawnPoint.x;
+            player.y = respawnPoint.y;
+            player.vx = 0;
+            player.vy = 0;
+        }
+
+        // =======================================================
+        // 4. OYUN MOTORU VE FİZİK
+        // =======================================================
+        function update() {
+            if (isGameWon) return;
+
+            if (keys.up && player.isGrounded) { 
+                player.vy = player.jumpPower; 
+                player.isGrounded = false; 
+            }
+            if (keys.left) player.vx = -player.speed;
+            if (keys.right) player.vx = player.speed;
+
+            player.vx *= friction;
+            player.vy += gravity;
+
+            let nextX = player.x + player.vx;
+            let nextY = player.y + player.vy;
+            player.isGrounded = false;
+
+            // Yatay Çarpışma
+            for (let p of platforms) {
+                if (player.y + player.height > p.y && player.y < p.y + p.h) {
+                    if (nextX < p.x + p.w && player.x >= p.x + p.w) { nextX = p.x + p.w; player.vx = 0; }
+                    if (nextX + player.width > p.x && player.x + player.width <= p.x) { nextX = p.x - player.width; player.vx = 0; }
+                }
+            }
+            player.x = nextX;
+
+            // Dikey Çarpışma
+            for (let p of platforms) {
+                if (player.x + player.width > p.x && player.x < p.x + p.w) {
+                    if (nextY + player.height > p.y && player.y + player.height <= p.y) {
+                        nextY = p.y - player.height; 
+                        player.vy = 0; 
+                        player.isGrounded = true;
+
+                        if (p.fakeFall) {
+                            p.triggered = true;
+                        }
+                    } else if (nextY < p.y + p.h && player.y >= p.y + p.h) {
+                        nextY = p.y + p.h; 
+                        player.vy = 0;
+                    }
+                }
+            }
+            player.y = nextY;
+
+            // Diken Kontrolü
+            for (let s of spikes) {
+                if (player.x < s.x + s.w && player.x + player.width > s.x &&
+                    player.y < s.y + s.h && player.y + player.height > s.y) {
+                    respawnPlayer();
+                }
+            }
+
+            // FakeFall Görsel Kayma
+            for (let p of platforms) {
+                if (p.triggered && p.offsetY < height) {
+                    p.offsetY += 8;
+                }
+            }
+
+            // Checkpoint Kontrolü
+            for (let cp of checkpoints) {
+                if (!cp.reached && 
+                    player.x < cp.x + cp.w && player.x + player.width > cp.x &&
+                    player.y < cp.y + cp.h && player.y + player.height > cp.y) {
+                    cp.reached = true;
+                    respawnPoint = { x: cp.x, y: cp.y - 10 };
+                }
+            }
+
+            // Kamera Takibi
+            cameraX = player.x - width * 0.3;
+
+            // Düşme Durumu
+            if (player.y > height + 200) { 
+                respawnPlayer();
+            }
+
+            // Bitiş Kontrolü
+            if (player.x < goal.x + goal.w && player.x + player.width > goal.x &&
+                player.y < goal.y + goal.h && player.y + player.height > goal.y) {
+                isGameWon = true; 
+                document.getElementById('winScreen').style.display = 'block';
+            }
+        }
+
+        // =======================================================
+        // 5. GÖRSEL ÇİZİM VE KAPLAMA
+        // =======================================================
+        function drawBackgroundCover(img) {
+            if (!img || !img.complete || img.src === "") return;
+            const imgRatio = img.width / img.height;
+            const canvasRatio = width / height;
+            let renderW, renderH, offsetX, offsetY;
+
+            if (canvasRatio > imgRatio) {
+                renderW = width;
+                renderH = width / imgRatio;
+                offsetX = 0;
+                offsetY = (height - renderH) / 2;
+            } else { 
+                renderW = height * imgRatio;
+                renderH = height;
+                offsetX = (width - renderW) / 2;
+                offsetY = 0;
+            }
+            ctx.drawImage(img, offsetX, offsetY, renderW, renderH);
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+
+            // Arka Plan
+            drawBackgroundCover(images.background);
+
+            // Platformlar
+            for (let p of platforms) {
+                let img = images[p.type];
+                let renderY = p.y + (p.offsetY || 0);
+
+                if (img && img.complete && img.src !== "") {
+                    ctx.drawImage(img, p.x - cameraX, renderY, p.w, p.h);
+                } else {
+                    ctx.fillStyle = FALLBACK_COLORS[p.type] || '#4CAF50';
+                    ctx.fillRect(p.x - cameraX, renderY, p.w, p.h);
+                    ctx.strokeStyle = "rgba(0,0,0,0.2)";
+                    ctx.lineWidth = 2;
+                    ctx.strokeRect(p.x - cameraX, renderY, p.w, p.h);
+                }
+
+                // FakeFall Troll Mesajı
+                if (p.fakeFall && p.triggered && p.message) {
+                    let textX = (p.x + p.w / 2) - cameraX;
+                    let textY = p.y - 60;
+
+                    ctx.font = "bold 16px sans-serif";
+                    let textMetrics = ctx.measureText(p.message);
+
+                    ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
+                    ctx.fillRect(textX - textMetrics.width / 2 - 8, textY - 18, textMetrics.width + 16, 26);
+
+                    ctx.fillStyle = "#FFD700";
+                    ctx.textAlign = "center";
+                    ctx.fillText(p.message, textX, textY);
+                    ctx.textAlign = "start";
+                }
+            }
+
+            // Dikenler
+            for (let s of spikes) {
+                let spikeX = s.x - cameraX;
+                ctx.fillStyle = "#E74C3C";
+                ctx.beginPath();
+                ctx.moveTo(spikeX, s.y + s.h);
+                ctx.lineTo(spikeX + s.w / 2, s.y);
+                ctx.lineTo(spikeX + s.w, s.y + s.h);
+                ctx.closePath();
+                ctx.fill();
+                ctx.strokeStyle = "#900C3F";
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            }
+
+            // Checkpoint Bayrakları
+            for (let cp of checkpoints) {
+                let cpImg = images.checkpoint;
+                if (cpImg && cpImg.complete && cpImg.src !== "") {
+                    ctx.drawImage(cpImg, cp.x - cameraX, cp.y, cp.w, cp.h);
+                } else {
+                    ctx.fillStyle = "#333";
+                    ctx.fillRect(cp.x - cameraX, cp.y, 4, cp.h);
+                    ctx.fillStyle = cp.reached ? "#4CAF50" : "#F44336";
+                    ctx.fillRect(cp.x - cameraX + 4, cp.y, cp.w - 4, 25);
+                    ctx.fillStyle = "white";
+                    ctx.font = "bold 10px sans-serif";
+                    ctx.fillText(cp.reached ? "SAVED" : "CP", cp.x - cameraX + 7, cp.y + 16);
+                }
+            }
+
+            // Bitiş Çizgisi / Görseli
+            let goalImg = images.goal;
+            if (goalImg && goalImg.complete && goalImg.src !== "") {
+                ctx.drawImage(goalImg, goal.x - cameraX, goal.y, goal.w, goal.h);
+            } else {
+                ctx.fillStyle = goal.color;
+                ctx.fillRect(goal.x - cameraX, goal.y, goal.w, goal.h);
+                ctx.fillStyle = "black"; 
+                ctx.font = "bold 14px sans-serif";
+                ctx.fillText("BİTİŞ", (goal.x - cameraX) - 2, goal.y - 10);
+            }
+
+            // Karakter
+            ctx.fillStyle = player.color;
+            ctx.fillRect(player.x - cameraX, player.y, player.width, player.height);
+            
+            // Karakter Yüzü
+            ctx.fillStyle = "black";
+            ctx.fillRect((player.x - cameraX) + 18, player.y + 10, 4, 4);
+            if(player.vx >= 0) {
+                ctx.fillRect((player.x - cameraX) + 24, player.y + 10, 4, 4);
+                ctx.fillRect((player.x - cameraX) + 18, player.y + 25, 10, 3);
+            } else {
+                ctx.fillRect((player.x - cameraX) + 8, player.y + 10, 4, 4);
+                ctx.fillRect((player.x - cameraX) + 8, player.y + 25, 10, 3);
+            }
+        }
+
+        function gameLoop() { 
+            update(); 
+            draw(); 
+            requestAnimationFrame(gameLoop); 
+        }
+
+        window.addEventListener('resize', () => {
+            width = window.innerWidth; 
+            height = window.innerHeight;
+            canvas.width = width; 
+            canvas.height = height;
+        });
+
+        gameLoop();
+    </script>
+</body>
+</html>
